@@ -10,6 +10,16 @@ export default function AuthPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [demo, setDemo] = useState(null); // { username, password } در نسخهٔ دمو
+
+  useEffect(() => {
+    fetch("/api/demo", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && d.demo) setDemo({ username: d.username, password: d.password });
+      })
+      .catch(() => {});
+  }, []);
 
   // اگر از قبل نشست دارد، مستقیم به داشبورد
   useEffect(() => {
@@ -91,6 +101,28 @@ export default function AuthPage() {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-[#0a0f1f] text-white font-[Vazirmatn] px-4">
       <div className="w-full max-w-sm bg-[#1c2940] p-6 rounded-2xl shadow-[0_0_30px_rgba(0,200,255,0.15)] border border-cyan-700/40">
+        {demo && (
+          <div className="mb-5 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-100 leading-7">
+            <p className="font-semibold">نسخهٔ نمایشی (دمو)</p>
+            <p>
+              در این نسخه داده‌ها نمونه هستند و چیزی ذخیره نمی‌شود. نام کاربری:{" "}
+              <b>{demo.username}</b> — رمز: <b>{demo.password}</b>
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("signin");
+                setError("");
+                setUsername(demo.username);
+                setPassword(demo.password);
+              }}
+              className="mt-2 w-full rounded-lg bg-amber-400/90 py-1.5 font-semibold text-gray-900 hover:bg-amber-300"
+            >
+              پر کردن اطلاعات دمو
+            </button>
+          </div>
+        )}
+
         {/* تب‌ها */}
         <div className="grid grid-cols-2 gap-2 mb-6 bg-[#0a0f1f] p-1 rounded-xl">
           <button

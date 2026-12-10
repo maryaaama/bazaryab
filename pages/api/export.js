@@ -3,8 +3,12 @@
 
 import { N8nError, requestDivarXlsx } from "@/lib/n8n";
 import { saveExport } from "@/lib/exports-store";
+import { demoXlsxBuffer, isDemo } from "@/lib/demo";
 
-const DIVAR_LINK = /^https?:\/\/([a-z0-9-]+\.)?divar\.ir(\/|$)/i;
+// ساخت اکسل در n8n ممکن است تا ۲ دقیقه طول بکشد (TIMEOUT_MS در lib/n8n.js)
+export const config = { maxDuration: 120 };
+
+const DIVAR_LINK =/^https?:\/\/([a-z0-9-]+\.)?divar\.ir(\/|$)/i;
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -31,11 +35,14 @@ export default async function handler(req, res) {
   }
 
   try {
-    const buffer = await requestDivarXlsx({ link, pages });
+    // در دمو n8n در دسترس نیست؛ فایل نمونه برگردانده می‌شود.
+    const demo = isDemo();
+    const buffer = demo ? demoXlsxBuffer() : await requestDivarXlsx({ link, pages });
     const meta = await saveExport({ buffer, link, pages });
 
     return res.status(200).json({
       ok: true,
+      demo,
       file: {
         id: meta.id,
         fileName: meta.fileName,

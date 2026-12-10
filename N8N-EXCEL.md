@@ -67,3 +67,17 @@ N8N_WEBHOOK_URL=http://localhost:5678/webhook/divar-to-excel
 - `pages/api/auth/send-to-n8n.js`, `pages/api/send-link.js`
 - `components/AdsTable.js`, `components/AdsFullTable.js`, `components/AdminFiltersNeon.js`
 - `lib/supabaseClient.js`, `lib/filters.js`
+
+## نسخهٔ دمو روی Vercel
+
+n8n روی Docker سیستم محلی اجرا می‌شود و سرور Vercel به آن دسترسی ندارد. برای همین
+روی Vercel سایت خودکار در **حالت دمو** اجرا می‌شود (وقتی `N8N_WEBHOOK_URL` خالی است یا به
+`localhost` اشاره می‌کند):
+
+- ورود فقط با نام کاربری `demo` و رمز `demo1234`؛ ثبت‌نام غیرفعال است.
+- آگهی‌ها از یک فایل اکسل نمونه (`lib/demo/sample-xlsx.js`) خوانده می‌شوند.
+- «دریافت اکسل» به‌جای n8n همان فایل نمونه را برمی‌گرداند.
+- تغییر وضعیت و مسئول آگهی فقط در حافظهٔ سرور می‌ماند؛ حذف فایل غیرفعال است.
+
+کنترل دستی: `DEMO_MODE=1` دمو را روشن و `DEMO_MODE=0` خاموش می‌کند.
+روی سیستم محلی (بدون این متغیرها) همه‌چیز مثل قبل با `data/` و n8n کار می‌کند.

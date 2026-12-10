@@ -3,6 +3,7 @@
 // DELETE ?id=... → حذف یک فایل از آرشیو
 
 import { deleteExport, listExports } from "@/lib/exports-store";
+import { isDemo } from "@/lib/demo";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -21,6 +22,9 @@ export default async function handler(req, res) {
     const id = typeof req.query.id === "string" ? req.query.id : "";
     if (!id) {
       return res.status(400).json({ ok: false, error: "شناسهٔ فایل لازم است." });
+    }
+    if (isDemo()) {
+      return res.status(403).json({ ok: false, error: "در نسخهٔ دمو حذف فایل غیرفعال است." });
     }
     const removed = await deleteExport(id);
     if (!removed) {
