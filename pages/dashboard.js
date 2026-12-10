@@ -1,77 +1,147 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import AdsFullTable from "@/components/AdsFullTable";
-import AdminFiltersNeon from "@/components/AdminFiltersNeon";
-import { applyAllFilters, filterMyAds } from "@/lib/filters";
+import AdsWorkTable from "@/components/AdsWorkTable";
+import ExportsList from "@/components/ExportsList";
+import SendLink from "@/components/SendLink";
+
+function formatDate(iso) {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("fa-IR", {
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  } catch {
+    return String(iso);
+  }
+}
 
 export default function Dashboard() {
   const router = useRouter();
+
   const [userData, setUserData] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [filesError, setFilesError] = useState("");
+
+  const [reportId, setReportId] = useState("latest");
   const [ads, setAds] = useState([]);
-  const [filteredAds, setFilteredAds] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [users, setUsers] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loadingAds, setLoadingAds] = useState(true);
+  const [adsError, setAdsError] = useState("");
+  const [report, setReport] = useState(null);
 
-  // فیلترهای فرانت
-  const [locationFilter, setLocationFilter] = useState("");
-  const [priceFrom, setPriceFrom] = useState("");
-  const [priceTo, setPriceTo] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [showMyAds, setShowMyAds] = useState(false);
-
-  // دریافت اطلاعات کاربر
+  // بررسی نشست سمت سرور (کوکی امضاشده) + اطلاعات کاربر
   useEffect(() => {
-    const data = localStorage.getItem("user");
-    if (!data) {
-      router.push("/auth");
-      return;
-    }
-    try {
-      setUserData(JSON.parse(data));
-    } catch {
-      router.push("/auth");
-    }
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error("no session");
+        if (!alive) return;
+        setUserData(data.user);
+        localStorage.setItem("user", JSON.stringify(data.user));
+      } catch {
+        localStorage.removeItem("user");
+        if (alive) router.replace("/auth");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, [router]);
 
-  // دریافت آگهی‌ها از دیتابیس
-  useEffect(() => {
-    const fetchAdsFull = async () => {
-      setLoading(true);
-      try {
-        const res = await fetch("/api/ads_full", { cache: "no-store" });
-        const data = await res.json();
-        if (res.ok) setAds(data);
-      } catch (err) {
-        console.error("خطا در دریافت آگهی‌ها:", err);
-      }
-      setLoading(false);
-    };
-    fetchAdsFull();
+  const loadFiles = useCallback(async () => {
+    setFilesError("");
+    try {
+      const res = await fetch("/api/exports", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "خواندن آرشیو ناموفق بود");
+      setFiles(data.files || []);
+      return data.files || [];
+    } catch (err) {
+      setFilesError(err.message || "خطای ناشناخته");
+      return [];
+    }
   }, []);
 
-  // همگام‌سازی اولیه آگهی‌ها
+  const loadAds = useCallback(async (id) => {
+    setLoadingAds(true);
+    setAdsError("");
+    try {
+      const query = id && id !== "latest" ? "?report=" + encodeURIComponent(id) : "";
+      const res = await fetch("/api/ads" + query, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "خواندن آگهی‌ها ناموفق بود");
+      setAds(data.ads || []);
+      setUsers(data.users || []);
+      setTotal(data.total || 0);
+      setReport(data.report || null);
+    } catch (err) {
+      console.error(err);
+      setAdsError(err.message || "خطای ناشناخته");
+      setAds([]);
+    } finally {
+      setLoadingAds(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!userData) return;
-    setFilteredAds(ads);
-  }, [ads, userData]);
+    (async () => {
+      await loadFiles();
+      await loadAds("latest");
+    })();
+  }, [userData, loadFiles, loadAds]);
 
-  // دکمه اعمال فیلتر
-  const handleApplyFilters = () => {
-    const result = applyAllFilters(ads, {
-      location: locationFilter,
-      from: priceFrom,
-      to: priceTo,
-      status: statusFilter,
-      userId: userData.id,
-      showMyAds,
-    });
-    setFilteredAds(result);
+  const handleCreated = async () => {
+    setReportId("latest");
+    await loadFiles();
+    await loadAds("latest");
   };
 
-  function filtersActive() {
-    return locationFilter || priceFrom || priceTo || statusFilter || showMyAds;
-  }
+  const handleReportChange = (id) => {
+    setReportId(id);
+    loadAds(id);
+  };
+
+  const handleTrackingUpdate = (token, entry) => {
+    setAds((prev) =>
+      prev.map((ad) =>
+        ad.token === token
+          ? {
+              ...ad,
+              status: entry.status || ad.status,
+              assigneeId: entry.assigneeId || "",
+              assigneeName: entry.assigneeName || "",
+              assigneeColor: entry.assigneeColor || "",
+              phone: entry.phone ?? ad.phone,
+            }
+          : ad
+      )
+    );
+  };
+
+  const handleDeleteFile = async (id) => {
+    if (!window.confirm("این فایل از آرشیو حذف شود؟")) return;
+    try {
+      const res = await fetch("/api/exports?id=" + encodeURIComponent(id), {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "حذف ناموفق بود");
+      await loadFiles();
+      if (reportId === id) {
+        setReportId("latest");
+        await loadAds("latest");
+      }
+    } catch (err) {
+      alert("خطا: " + (err.message || "حذف ناموفق بود"));
+    }
+  };
 
   if (!userData) {
     return (
@@ -85,7 +155,6 @@ export default function Dashboard() {
     <div className="min-h-screen bg-gradient-to-b from-[#020617] to-[#0a1a2f] text-gray-200 flex flex-col sm:flex-row-reverse font-[Vazirmatn]">
       {/* 🔹 سایدبار */}
       <aside className="w-full sm:w-72 bg-[#04111f] border-b sm:border-b-0 sm:border-l border-cyan-700 flex flex-col sm:items-end p-4 sm:p-6">
-        {/* 👤 پروفایل */}
         <div className="mb-4 sm:mb-6 w-full text-right">
           <h2 className="text-lg sm:text-xl font-bold text-cyan-300 mb-2">پروفایل</h2>
           <p className="font-en text-cyan-400">
@@ -107,102 +176,33 @@ export default function Dashboard() {
           </p>
         </div>
 
-        {/* 🔸 دکمه‌ها */}
         <nav className="flex flex-row sm:flex-col gap-3 w-full justify-around font-[Vazirmatn] sm:justify-end text-center sm:text-right">
           <button
-           onClick={() => {
-  if (!userData?.id) return;
-  const result = applyAllFilters(ads, {
-    location: locationFilter,
-    from: priceFrom,
-    to: priceTo,
-    status: statusFilter,
-    userId: userData.id,
-    showMyAds: true,
-  });
-  setFilteredAds(result);
-}}
-            className="font-[Vazirmatn] w-full text-base font-semibold bg-gradient-to-r from-cyan-500 to-blue-700 
-                      text-gray-100 hover:from-cyan-400 hover:to-blue-600 border border-cyan-500/40 rounded-lg 
-                      py-2.5 transition-all duration-300 shadow-md active:scale-[0.98]"
-          >
-            👤 آگهی‌های من
-          </button>
-
-          <button
-            onClick={() => {
-              setShowMyAds(false);
-              setStatusFilter("");
-              setLocationFilter("");
-              setPriceFrom("");
-              setPriceTo("");
-              setFilteredAds(ads);
+            onClick={async () => {
+              await loadFiles();
+              await loadAds(reportId);
             }}
             className="font-[Vazirmatn] w-full text-base font-semibold bg-gradient-to-r from-blue-600 to-cyan-500 
                       text-gray-100 hover:from-blue-500 hover:to-cyan-400 border border-cyan-500/40 rounded-lg 
                       py-2.5 transition-all duration-300 shadow-md active:scale-[0.98]"
           >
-            🔄 نمایش همه آگهی‌ها
+            🔄 به‌روزرسانی
           </button>
         </nav>
 
-        {/* 🧩 فیلترها */}
-        <div className="hidden sm:flex flex-col w-full text-right mt-6 space-y-3 border-t border-cyan-700 pt-4 text-sm">
-          <label className="font-semibold text-cyan-300">موقعیت:</label>
-          <input
-            type="text"
-            value={locationFilter}
-            onChange={(e) => setLocationFilter(e.target.value)}
-            placeholder="مثلاً نارمک"
-            className="rounded bg-[#0a1a2f] border border-cyan-700 p-2 text-gray-200 placeholder-gray-400 focus:outline-none text-base"
-          />
-
-          <label className="font-semibold text-cyan-300">قیمت از:</label>
-          <input
-            type="number"
-            value={priceFrom}
-            onChange={(e) => setPriceFrom(e.target.value)}
-            className="rounded bg-[#0a1a2f] border border-cyan-700 p-2 text-gray-200 focus:outline-none text-base"
-          />
-
-          <label className="font-semibold text-cyan-300">قیمت تا:</label>
-          <input
-            type="number"
-            value={priceTo}
-            onChange={(e) => setPriceTo(e.target.value)}
-            className="rounded bg-[#0a1a2f] border border-cyan-700 p-2 text-gray-200 focus:outline-none text-base"
-          />
-
-          <label className="font-semibold text-cyan-300">وضعیت:</label>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded bg-[#0a1a2f] border border-cyan-700 p-2 text-gray-200 focus:outline-none text-base"
-          >
-            <option value="">— همه وضعیت‌ها —</option>
-            <option value="new">ثبت جدید</option>
-            <option value="contacted">تماس گرفته</option>
-            <option value="interested">علاقه‌مند</option>
-            <option value="closed">بسته شده</option>
-          </select>
-
-          {/* 💎 دکمه اعمال فیلتر کلی */}
-          <button
-            onClick={handleApplyFilters}
-            className="font-[Vazirmatn] mt-2 w-full text-base font-semibold py-2.5 px-3 
-                       bg-gradient-to-r from-pink-500 via-fuchsia-400 to-cyan-400 text-gray-100 rounded-lg 
-                       shadow-[inset_0_-2px_4px_rgba(255,255,255,0.2),0_4px_10px_rgba(0,255,255,0.3)] 
-                       hover:shadow-[inset_0_-1px_3px_rgba(255,255,255,0.3),0_6px_14px_rgba(0,255,255,0.5)] 
-                       hover:scale-[1.03] active:scale-[0.97] transition-all duration-300 ease-in-out 
-                       border border-pink-400/40 backdrop-blur-sm"
-          >
-            اعمال فیلترها ✨
-          </button>
+        <div className="hidden sm:block w-full text-right mt-6 text-xs text-gray-400 border-t border-cyan-700 pt-4 leading-relaxed">
+          رنگ هر ردیف، رنگ کاربری است که مسئول آن آگهی شده. وضعیت پیگیری و شماره تماس
+          به‌صورت جدا از فایل اکسل ذخیره می‌شوند.
         </div>
 
-        {/* دکمه بازگشت */}
         <button
-          onClick={() => {
+          onClick={async () => {
+            try {
+              await fetch("/api/auth/signout", { method: "POST" });
+            } catch {
+              // حتی اگر درخواست شکست خورد، از حساب خارج می‌شویم
+            }
+            localStorage.removeItem("user");
             localStorage.removeItem("userData");
             window.location.href = "/";
           }}
@@ -216,21 +216,72 @@ export default function Dashboard() {
         </button>
       </aside>
 
-      {/* 🟩 جدول */}
+      {/* 🟩 محتوا */}
       <main className="flex-1 p-4 sm:p-6 space-y-6">
-        <AdminFiltersNeon userId={userData.id} userRole={userData.user_role} />
+        {/* ارسال لینک */}
+        <SendLink onCreated={handleCreated} compact />
 
-        {loading ? (
-          <p className="text-center text-gray-400 mt-6 text-sm">در حال بارگذاری آگهی‌ها...</p>
+        {/* انتخاب گزارش */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between bg-[#0b1624]/60 border border-cyan-700/40 rounded-2xl p-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-sm text-cyan-300 font-semibold">گزارش:</span>
+            <select
+              value={reportId}
+              onChange={(e) => handleReportChange(e.target.value)}
+              className="bg-[#0a0f1f] text-sm text-gray-200 border border-cyan-700 rounded px-3 py-2 focus:outline-none max-w-full"
+            >
+              <option value="latest">آخرین گزارش</option>
+              {files.map((file) => (
+                <option key={file.id} value={file.id}>
+                  {formatDate(file.createdAt)} — {String(file.link || "").replace(/^https?:\/\//, "")}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="text-xs text-gray-400">
+            {loadingAds
+              ? "در حال خواندن…"
+              : adsError
+              ? ""
+              : total > 0
+              ? `${total} آگهی — بدون محدودیت`
+              : "گزارشی برای نمایش نیست"}
+          </div>
+        </div>
+
+        {adsError && (
+          <p className="text-pink-400 text-sm">⚠️ {adsError}</p>
+        )}
+
+        {loadingAds ? (
+          <p className="text-cyan-300 text-sm text-center py-8">در حال خواندن اکسل…</p>
         ) : (
-          <AdsFullTable
-            ads={filteredAds.length > 0 || filtersActive() ? filteredAds : ads}
-            userId={userData?.id}
-            username={userData?.username}
-            userRole={userData?.user_role}
-            userColor={userData?.user_color}
+          <AdsWorkTable
+            ads={ads}
+            users={users}
+            editable
+            onUpdate={handleTrackingUpdate}
+            emptyMessage="در این گزارش آگهی‌ای نیست. یک لینک دیوار بده تا گزارش ساخته شود."
           />
         )}
+
+        {report?.link && (
+          <p className="text-xs text-gray-500 break-all">
+            منبع: {report.link} · ساخته‌شده: {formatDate(report.createdAt)}
+          </p>
+        )}
+
+        {/* آرشیو */}
+        <section className="pt-2">
+          <h2 className="text-lg font-bold text-cyan-300 mb-4">آرشیو فایل‌های اکسل</h2>
+          <ExportsList
+            files={files}
+            loading={false}
+            error={filesError}
+            onDelete={handleDeleteFile}
+          />
+        </section>
       </main>
     </div>
   );

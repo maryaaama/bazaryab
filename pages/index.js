@@ -1,69 +1,100 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import Header from "@/components/Header";
-import AdsTable from "@/components/AdsTable";
 import SendLink from "@/components/SendLink";
+import AdsWorkTable from "@/components/AdsWorkTable";
+
+const PREVIEW_LIMIT = 20;
 
 export default function Home() {
-  const [ads, setAds] = useState([]);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [loadedOnce, setLoadedOnce] = useState(false);
+  const [error, setError] = useState("");
 
-  const fetchAds = async () => {
+  const loadAds = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
-      const res = await fetch("/api/ads", { cache: "no-store" }); // جلوگیری از کش
-      const data = await res.json();
-      if (res.ok) {
-        setAds(data);
-      } else {
-        console.error("خطا در دریافت آگهی‌ها:", data.error);
-      }
+      const res = await fetch("/api/ads?limit=" + PREVIEW_LIMIT, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || "خواندن آگهی‌ها ناموفق بود");
+      setData(json);
     } catch (err) {
-      console.error("ارتباط با سرور برقرار نشد", err);
+      console.error(err);
+      setError(err.message || "خطای ناشناخته");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
-    if (!loadedOnce) {
-      fetchAds(); // یکبار بعد از لود صفحه
-      setLoadedOnce(true);
-    }
-  }, [loadedOnce]);
+    loadAds();
+  }, [loadAds]);
+
+  const ads = data?.ads || [];
+  const total = data?.total || 0;
 
   return (
     <div className="bg-gradient-to-b from-[#020617] to-[#0a1a2f] text-white font-[Vazirmatn] min-h-screen">
       <Header />
 
-      {/* Hero Section */}
       <section className="text-center pt-36 pb-6">
         <h1 className="sm:text-3xl text-xl font-bold text-cyan-300 mb-4">
-          سامانه مدیریت و جستجوی آگهی
+          سامانه استخراج آگهی‌های دیوار
         </h1>
-        <p className="font-[Vazirmatn] text-gray-200 sm:text-lg text-sm leading-relaxed sm:max-w-2xl w-3/5 mx-auto mb-4">
-          در این صفحه فقط ۲۰ آگهی اول نمایش داده می‌شود. برای مشاهده جزئیات، فیلتر کردن یا ورود به صفحه هر آگهی وارد شوید.
+        <p className="font-[Vazirmatn] text-gray-200 sm:text-lg text-sm leading-relaxed sm:max-w-2xl w-4/5 mx-auto mb-4">
+          لینک جست‌وجوی دیوار را وارد کن؛ خروجی به‌صورت فایل اکسل تحویل داده می‌شود.
+          در این صفحه فقط {PREVIEW_LIMIT} آگهی اولِ آخرین گزارش نمایش داده می‌شود.
         </p>
       </section>
 
-      {/* ارسال لینک سریع */}
-      <div className="px-6 max-w-5xl mx-auto mb-8">
-         <SendLink onSuccess={fetchAds} />
+      <div className="px-6 max-w-5xl mx-auto mb-10">
+        <SendLink onCreated={loadAds} />
       </div>
 
-      {/* نمایش آگهی‌ها */}
-      <div className="px-6 max-w-7xl mx-auto">
+      <section className="px-6 max-w-7xl mx-auto pb-16">
+        <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+          <h2 className="text-lg font-bold text-cyan-300">
+            آخرین گزارش
+            {data?.report?.link ? (
+              <span className="text-xs text-gray-400 font-normal mr-2">
+                ({String(data.report.link).replace(/^https?:\/\//, "")})
+              </span>
+            ) : null}
+          </h2>
+
+          <div className="text-sm text-gray-400">
+            {loading ? "در حال بارگذاری…" : total > 0 ? `${Math.min(PREVIEW_LIMIT, total)} از ${total} آگهی` : ""}
+          </div>
+        </div>
+
+        {error && <p className="text-pink-400 text-sm mb-3">⚠️ {error}</p>}
+
         {loading ? (
-          <div className="text-center text-cyan-300">در حال بارگذاری...</div>
+          <p className="text-cyan-300 text-sm text-center py-8">در حال خواندن اکسل…</p>
         ) : (
-          <AdsTable
-            ads={ads.slice(0, 20)}
-            disableLinks={true}
-            showClearButton={true}
-            onClear={() => setAds([])}
+          <AdsWorkTable
+            ads={ads}
+            users={data?.users || []}
+            editable={false}
+            emptyMessage="هنوز گزارشی ساخته نشده؛ لینک دیوار را وارد کن و «دریافت اکسل» را بزن."
           />
         )}
-      </div>
+
+        <div className="mt-6 text-center">
+          <Link
+            href="/dashboard"
+            className="inline-block px-5 py-2.5 rounded-lg text-sm font-semibold text-gray-100
+                       bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500
+                       border border-cyan-400/40 shadow-[0_0_20px_rgba(0,200,255,0.25)] transition-all"
+          >
+            {total > PREVIEW_LIMIT
+              ? "برای دیدن همه آگهی‌ها و پیگیری وارد داشبورد شو"
+              : "ورود به داشبورد"}
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

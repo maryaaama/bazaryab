@@ -1,36 +1,29 @@
-// /pages/api/signin.js
-import { createClient } from '@supabase/supabase-js';
+// pages/api/auth/signin.js
+// ورود با نام کاربری/رمز؛ رمز با scrypt بررسی می‌شود و کوکی نشست ست می‌شود.
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY 
-);
+import { authenticate } from "@/lib/users-store";
+import { createSessionToken, sessionCookie } from "@/lib/session";
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ ok: false, error: "فقط POST مجاز است." });
   }
 
-  const { username, password } = req.body;
+  const { username, password } = req.body || {};
 
-  if (!username || !password) {
-    return res.status(400).json({ error: 'Username and password are required' });
+  try {
+    const result = await authenticate({ username, password });
+    if (!result.ok) {
+      return res.status(result.status || 401).json({ ok: false, error: result.error });
+    }
+
+    res.setHeader("Set-Cookie", sessionCookie(createSessionToken(result.user)));
+    return res.status(200).json({ ok: true, user: result.user });
+  } catch (err) {
+    console.error("[auth/signin]", err);
+    return res.status(500).json({ ok: false, error: "ورود ناموفق بود." });
   }
-
-  const { data: users, error } = await supabase
-    .from('users')
-    .select('id, username, user_role, user_color, created_at')
-    .eq('username', username)
-    .eq('password', password)
-    .limit(1);
-
-  if (error) {
-    return res.status(500).json({ error: 'Database query failed' });
-  }
-
-  if (!users || users.length === 0) {
-    return res.status(401).json({ error: 'Invalid credentials' });
-  }
-
-  return res.status(200).json({ user: users[0] });
 }

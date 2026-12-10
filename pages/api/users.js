@@ -1,14 +1,21 @@
-import { createClient } from "@supabase/supabase-js";
+// pages/api/users.js
+// لیست کاربران محلی (بدون هش رمز) — برای select «مسئول».
+
+import { listUsers } from "@/lib/users-store";
 
 export default async function handler(req, res) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const supabase = createClient(supabaseUrl, supabaseKey);
+  res.setHeader("Cache-Control", "no-store, max-age=0");
 
-  const { data, error } = await supabase
-    .from("users")
-    .select("id, username, user_color, user_role");
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    return res.status(405).json({ error: "فقط GET مجاز است." });
+  }
 
-  if (error) return res.status(500).json({ error: error.message });
-  res.status(200).json(data);
+  try {
+    const users = await listUsers();
+    return res.status(200).json(users);
+  } catch (err) {
+    console.error("[api/users]", err);
+    return res.status(500).json({ error: "خواندن کاربران ناموفق بود." });
+  }
 }
